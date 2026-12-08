@@ -87,9 +87,17 @@ export async function scanDocumentImage(
     body: JSON.stringify({ imageBase64, mimeType }),
   });
 
-  const payload = await response.json().catch(() => ({}));
+  const rawText = await response.text();
+  let payload: any = {};
+  try {
+    payload = rawText ? JSON.parse(rawText) : {};
+  } catch {
+    payload = {};
+  }
   if (!response.ok) {
-    throw new Error(payload?.error || "Failed to analyze document");
+    throw new Error(
+      payload?.error || `Failed to analyze document (HTTP ${response.status})`,
+    );
   }
 
   const raw = payload?.data || {};
@@ -140,9 +148,17 @@ export async function generateText(prompt: string): Promise<string> {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ prompt }),
     });
-    const payload = await response.json().catch(() => ({}));
+    const rawText = await response.text();
+    let payload: any = {};
+    try {
+      payload = rawText ? JSON.parse(rawText) : {};
+    } catch {
+      payload = {};
+    }
     if (!response.ok) {
-      throw new Error(payload?.error || "Gemini API error");
+      throw new Error(
+        payload?.error || `Gemini API error (HTTP ${response.status})`,
+      );
     }
     return payload?.text || "";
   } catch (error) {
