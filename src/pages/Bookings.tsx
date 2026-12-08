@@ -20,6 +20,9 @@ import {
   Download,
 } from "lucide-react";
 import VisaBookingModal from "../components/VisaBookingModal";
+import SmartDocumentScanner, {
+  SmartScanResult,
+} from "../components/SmartDocumentScanner";
 import toast from "react-hot-toast";
 
 interface ServiceItem {
@@ -103,6 +106,11 @@ export default function Bookings() {
   const [advancePaymentMethod, setAdvancePaymentMethod] =
     useState<string>("cash");
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>("");
+  const [newCustomerName, setNewCustomerName] = useState<string>("");
+  const [newCustomerPhone, setNewCustomerPhone] = useState<string>("");
+  const [bookingScanResult, setBookingScanResult] =
+    useState<SmartScanResult | null>(null);
+  const [showBookingScanner, setShowBookingScanner] = useState<boolean>(false);
 
   // Service Items inside the booking
   const [formServices, setFormServices] = useState<ServiceItem[]>([
@@ -220,6 +228,7 @@ export default function Bookings() {
         passport_number: "",
         receipt_number: "",
         expected_date: "",
+        return_date: "",
         supplier_id: "",
       },
     ]);
@@ -270,13 +279,46 @@ export default function Bookings() {
     setEditingBooking(null);
     setFormServices([initialService()]);
     setAdvancePayment(0);
+    setNewCustomerName("");
+    setNewCustomerPhone("");
+    setBookingScanResult(null);
+    setShowBookingScanner(false);
     setIsModalOpen(true);
   };
 
   const handleOpenEditModal = (booking: Booking) => {
     setEditingBooking(booking);
     setAdvancePayment(0);
+    setNewCustomerName("");
+    setNewCustomerPhone("");
+    setBookingScanResult(null);
+    setShowBookingScanner(false);
     setIsModalOpen(true);
+  };
+
+  const handleBookingScanResult = (result: SmartScanResult) => {
+    setBookingScanResult(result);
+    const ext = result.extractedData;
+    const isNationalId = ext.documentType === "national_id";
+
+    if (result.matchedCustomer) {
+      setSelectedCustomerId(result.matchedCustomer.id);
+    } else {
+      setSelectedCustomerId("new");
+      const nameToUse =
+        ext.fullNameArabic ||
+        ext.fullNameEnglish ||
+        `${ext.givenNames} ${ext.surname}`.trim();
+      setNewCustomerName(nameToUse);
+    }
+
+    if (formServices.length > 0 && ext.documentNumber) {
+      updateServiceItem(formServices[0].id, {
+        ...(isNationalId
+          ? { national_id: ext.documentNumber }
+          : { passport_number: ext.documentNumber }),
+      });
+    }
   };
 
   const handleAddBooking = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -286,23 +328,47 @@ export default function Bookings() {
     let customerIdToUse = selectedCustomerId;
 
     if (!customerIdToUse) {
-      toast.error("الرجاء اختيار العميل أو إضافة عميل جديد");
+      toast.error(
+        language === "fr"
+          ? "Veuillez sélectionner ou ajouter un client"
+          : "الرجاء اختيار العميل أو إضافة عميل جديد",
+      );
       return;
     }
 
+    const ext = bookingScanResult?.extractedData;
+    const isNationalId = ext?.documentType === "national_id";
+
     // Add new customer inline if selected 'new'
     if (selectedCustomerId === "new") {
-      const newCustomerName = formData.get("new_customer_name") as string;
-      const newCustomerPhone = formData.get("new_customer_phone") as string;
-      const firstNationalId = formServices[0]?.national_id || "";
+      const custName =
+        newCustomerName.trim() ||
+        (formData.get("new_customer_name") as string) ||
+        "";
+      const custPhone =
+        newCustomerPhone.trim() ||
+        (formData.get("new_customer_phone") as string) ||
+        "";
+      const firstNationalId =
+        formServices[0]?.national_id ||
+        (isNationalId ? ext?.documentNumber : "") ||
+        "";
+      const firstPassport =
+        formServices[0]?.passport_number ||
+        (!isNationalId ? ext?.documentNumber : "") ||
+        "";
 
       const newCustomer = await addCustomer({
-        name: newCustomerName,
-        phone: newCustomerPhone,
+        name: custName,
+        phone: custPhone,
         email: "",
         national_id: firstNationalId || undefined,
-        passport_number: undefined,
-        notes: "",
+        passport_number: firstPassport || undefined,
+        birth_date: ext?.dob || undefined,
+        gender: ext?.gender || undefined,
+        nationality: ext?.nationality || undefined,
+        passport_expiry: ext?.expiryDate || undefined,
+        notes: bookingScanResult ? "تم الإنشاء تلقائياً عبر الماسح الذكي" : "",
       });
       if (newCustomer) {
         customerIdToUse = newCustomer.id;
@@ -310,19 +376,39 @@ export default function Bookings() {
         return;
       }
     } else {
-      // Check if we need to update existing customer's passport or national id
+      // Check if we need to update existing customer's missing identity fields
       const existingCustomer = customers.find((c) => c.id === customerIdToUse);
       if (existingCustomer) {
         const updates: Partial<Customer> = {};
-        const firstNationalId = formServices[0]?.national_id || "";
-        if (
-          firstNationalId &&
-          existingCustomer.national_id !== firstNationalId
-        ) {
+        const firstNationalId =
+          formServices[0]?.national_id ||
+          (isNationalId ? ext?.documentNumber : "") ||
+          "";
+        const firstPassport =
+          formServices[0]?.passport_number ||
+          (!isNationalId ? ext?.documentNumber : "") ||
+          "";
+
+        if (firstNationalId && !existingCustomer.national_id) {
           updates.national_id = firstNationalId;
         }
+        if (firstPassport && !existingCustomer.passport_number) {
+          updates.passport_number = firstPassport;
+        }
+        if (ext?.dob && !existingCustomer.birth_date) {
+          updates.birth_date = ext.dob;
+        }
+        if (ext?.gender && !existingCustomer.gender) {
+          updates.gender = ext.gender;
+        }
+        if (ext?.nationality && !existingCustomer.nationality) {
+          updates.nationality = ext.nationality;
+        }
+        if (ext?.expiryDate && !existingCustomer.passport_expiry) {
+          updates.passport_expiry = ext.expiryDate;
+        }
         if (Object.keys(updates).length > 0) {
-          updateCustomer(customerIdToUse, updates);
+          await updateCustomer(customerIdToUse, updates);
         }
       }
     }
@@ -762,6 +848,48 @@ export default function Bookings() {
               onSubmit={handleAddBooking}
               className="space-y-5 overflow-y-auto flex-1 pr-1 pl-1"
             >
+              {/* Smart Document Scanner Toggle & Panel */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between bg-indigo-50/70 border border-indigo-100 px-3.5 py-2.5 rounded-xl">
+                  <div className="flex items-center gap-2 text-xs font-bold text-indigo-900">
+                    <ScanLine className="w-4 h-4 text-indigo-600" />
+                    <span>
+                      {language === "fr"
+                        ? "Scanner intelligent (Passeport / Pièce d'identité)"
+                        : "الماسح الذكي للجوازات والهويات (كمبيوتر + هاتف QR)"}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowBookingScanner((prev) => !prev)}
+                    className="px-3 py-1 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white transition-colors"
+                  >
+                    {showBookingScanner || bookingScanResult
+                      ? language === "fr"
+                        ? "Masquer"
+                        : "إخفاء"
+                      : language === "fr"
+                        ? "Ouvrir le scanner"
+                        : "فتح الماسح"}
+                  </button>
+                </div>
+
+                {(showBookingScanner || bookingScanResult) && (
+                  <SmartDocumentScanner
+                    language={language}
+                    customers={customers}
+                    scannedResult={bookingScanResult}
+                    onResult={handleBookingScanResult}
+                    onClear={() => {
+                      setBookingScanResult(null);
+                      setSelectedCustomerId("");
+                      setNewCustomerName("");
+                    }}
+                    compact
+                  />
+                )}
+              </div>
+
               {/* Select Customer */}
               <div className="bg-slate-50/50 p-4 rounded-xl border border-slate-120 space-y-3">
                 <div>
@@ -797,8 +925,10 @@ export default function Bookings() {
                         required
                         name="new_customer_name"
                         type="text"
+                        value={newCustomerName}
+                        onChange={(e) => setNewCustomerName(e.target.value)}
                         placeholder={language === "fr" ? "Nom complet..." : "الاسم الكامل..."}
-                        className="w-full px-3 py-1.5 border border-emerald-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none text-sm"
+                        className="w-full px-3 py-1.5 border border-emerald-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none text-sm bg-white"
                       />
                     </div>
                     <div>
@@ -806,12 +936,14 @@ export default function Bookings() {
                         {t("phone_number", language)}
                       </label>
                       <input
-                        required
+                        required={!bookingScanResult}
                         name="new_customer_phone"
                         type="tel"
                         dir="ltr"
+                        value={newCustomerPhone}
+                        onChange={(e) => setNewCustomerPhone(e.target.value)}
                         placeholder="Ex: 46000000"
-                        className={`w-full px-3 py-1.5 border border-emerald-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none ${language === "ar" ? "text-right" : "text-left"} text-sm`}
+                        className={`w-full px-3 py-1.5 border border-emerald-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none ${language === "ar" ? "text-right" : "text-left"} text-sm bg-white`}
                       />
                     </div>
                   </div>

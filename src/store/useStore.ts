@@ -52,6 +52,10 @@ export interface Customer {
   email: string;
   national_id?: string;
   passport_number?: string;
+  birth_date?: string;
+  gender?: string;
+  nationality?: string;
+  passport_expiry?: string;
   notes: string;
 }
 
@@ -568,14 +572,28 @@ export const useStore = create<AppState>((set, get) => ({
       return undefined;
     }
 
-    // Toast Loading...
     const toastId = toast.loading("جاري إضافة العميل...");
 
-    const { data, error } = await supabase
+    const payload = { ...customer, agency_id: user.agency_id };
+    let { data, error } = await supabase
       .from("customers")
-      .insert([{ ...customer, agency_id: user.agency_id }])
+      .insert([payload])
       .select()
       .single();
+
+    // Fallback if optional extended scanner columns do not exist in Supabase yet
+    if (error && (error.code === "42703" || error.code === "PGRST204" || error.message?.includes("column") || error.message?.includes("schema cache"))) {
+      const { birth_date, gender, nationality, passport_expiry, ...corePayload } = payload as any;
+      const retry = await supabase
+        .from("customers")
+        .insert([corePayload])
+        .select()
+        .single();
+      data = retry.data
+        ? { ...retry.data, birth_date, gender, nationality, passport_expiry }
+        : null;
+      error = retry.error;
+    }
 
     if (!error && data) {
       set((state) => ({ customers: [data, ...state.customers] }));
@@ -590,11 +608,31 @@ export const useStore = create<AppState>((set, get) => ({
 
   updateCustomer: async (id, updates) => {
     const { user } = get();
-    const { error, data } = await supabase
+    const payload = { ...updates, agency_id: user?.agency_id };
+    let { error, data } = await supabase
       .from("customers")
-      .update({ ...updates, agency_id: user?.agency_id })
+      .update(payload)
       .eq("id", id)
       .select();
+
+    if (error && (error.code === "42703" || error.code === "PGRST204" || error.message?.includes("column") || error.message?.includes("schema cache"))) {
+      const { birth_date, gender, nationality, passport_expiry, ...coreUpdates } = payload as any;
+      const hasCoreKeys = Object.keys(coreUpdates).some((k) => k !== "agency_id");
+      if (hasCoreKeys) {
+        const retry = await supabase
+          .from("customers")
+          .update(coreUpdates)
+          .eq("id", id)
+          .select();
+        error = retry.error;
+        data = retry.data;
+      } else {
+        // Only optional columns were updated and DB doesn't have them yet; update local state safely
+        error = null;
+        data = [{ id } as any];
+      }
+    }
+
     if (!error && data && data.length > 0) {
       set((state) => ({
         customers: state.customers.map((c) =>

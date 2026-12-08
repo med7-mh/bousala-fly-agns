@@ -23,12 +23,15 @@ const Reports = lazy(() => import('./pages/Reports'));
 const AiAnalyst = lazy(() => import('./pages/AiAnalyst'));
 const Login = lazy(() => import('./pages/Login'));
 const Signup = lazy(() => import('./pages/Signup'));
+const ScanBridge = lazy(() => import('./pages/ScanBridge'));
 
 function AuthGuard({ children }: { children: React.ReactNode }) {
   const login = useStore(state => state.login);
-  const [isInitializing, setIsInitializing] = useState(true);
+  const isScanBridge = typeof window !== 'undefined' && window.location.pathname === '/scan-bridge';
+  const [isInitializing, setIsInitializing] = useState(!isScanBridge);
 
   useEffect(() => {
+    if (isScanBridge) return;
     let isSubscribed = true;
     
     // Fallback timer to force unblock after 5 seconds if Supabase hangs
@@ -172,6 +175,7 @@ export default function App() {
               <Route path="/download" element={<DownloadPage />} />
               <Route path="/login" element={<Login />} />
               <Route path="/signup" element={<Signup />} />
+              <Route path="/scan-bridge" element={<ScanBridge />} />
               <Route path="/" element={<Layout />}>
                 <Route index element={<Dashboard />} />
                 <Route path="customers" element={<Customers />} />

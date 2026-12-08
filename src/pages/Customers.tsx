@@ -23,7 +23,11 @@ import {
   ArrowUpDown,
   TrendingDown,
   TrendingUp,
+  ScanLine,
 } from "lucide-react";
+import SmartDocumentScanner, {
+  SmartScanResult,
+} from "../components/SmartDocumentScanner";
 
 export default function Customers() {
   const {
@@ -66,6 +70,21 @@ export default function Customers() {
   const [customerToDelete, setCustomerToDelete] = useState<Customer | null>(
     null,
   );
+
+  // Add/Edit Modal Controlled Form State & Smart Scanner
+  const [formName, setFormName] = useState("");
+  const [formPhone, setFormPhone] = useState("");
+  const [formNationalId, setFormNationalId] = useState("");
+  const [formPassportNumber, setFormPassportNumber] = useState("");
+  const [formEmail, setFormEmail] = useState("");
+  const [formNotes, setFormNotes] = useState("");
+  const [formBirthDate, setFormBirthDate] = useState("");
+  const [formGender, setFormGender] = useState("");
+  const [formNationality, setFormNationality] = useState("");
+  const [formPassportExpiry, setFormPassportExpiry] = useState("");
+  const [customerScanResult, setCustomerScanResult] =
+    useState<SmartScanResult | null>(null);
+  const [showCustomerScanner, setShowCustomerScanner] = useState(false);
 
   const customersWithMetrics = customers.map((customer) => {
     const customerBookings = visibleBookings.filter(
@@ -133,28 +152,78 @@ export default function Customers() {
 
   const handleOpenAddModal = () => {
     setEditingCustomer(null);
+    setFormName("");
+    setFormPhone("");
+    setFormNationalId("");
+    setFormPassportNumber("");
+    setFormEmail("");
+    setFormNotes("");
+    setFormBirthDate("");
+    setFormGender("");
+    setFormNationality("");
+    setFormPassportExpiry("");
+    setCustomerScanResult(null);
+    setShowCustomerScanner(false);
     setIsModalOpen(true);
   };
 
   const handleOpenEditModal = (customer: Customer) => {
     setEditingCustomer(customer);
+    setFormName(customer.name || "");
+    setFormPhone(customer.phone || "");
+    setFormNationalId(customer.national_id || "");
+    setFormPassportNumber(customer.passport_number || "");
+    setFormEmail(customer.email || "");
+    setFormNotes(customer.notes || "");
+    setFormBirthDate(customer.birth_date || "");
+    setFormGender(customer.gender || "");
+    setFormNationality(customer.nationality || "");
+    setFormPassportExpiry(customer.passport_expiry || "");
+    setCustomerScanResult(null);
+    setShowCustomerScanner(false);
     setIsModalOpen(true);
+  };
+
+  const handleCustomerScanResult = (result: SmartScanResult) => {
+    setCustomerScanResult(result);
+    const ext = result.extractedData;
+    const scannedFullName =
+      ext.fullNameArabic ||
+      ext.fullNameEnglish ||
+      `${ext.givenNames} ${ext.surname}`.trim();
+
+    if (scannedFullName) setFormName(scannedFullName);
+    if (ext.documentNumber) {
+      if (ext.documentType === "national_id") {
+        setFormNationalId(ext.documentNumber);
+      } else {
+        setFormPassportNumber(ext.documentNumber);
+      }
+    }
+    if (ext.dob) setFormBirthDate(ext.dob);
+    if (ext.gender) setFormGender(ext.gender);
+    if (ext.nationality) setFormNationality(ext.nationality);
+    if (ext.expiryDate) setFormPassportExpiry(ext.expiryDate);
   };
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
     const customerData = {
-      name: formData.get("name") as string,
-      phone: formData.get("phone") as string,
-      email: formData.get("email") as string,
-      national_id: formData.get("national_id") as string,
-      passport_number: formData.get("passport_number") as string,
-      notes: formData.get("notes") as string,
+      name: formName.trim(),
+      phone: formPhone.trim(),
+      email: formEmail.trim(),
+      national_id: formNationalId.trim() || undefined,
+      passport_number: formPassportNumber.trim() || undefined,
+      birth_date: formBirthDate.trim() || undefined,
+      gender: formGender.trim() || undefined,
+      nationality: formNationality.trim() || undefined,
+      passport_expiry: formPassportExpiry.trim() || undefined,
+      notes: formNotes.trim(),
     };
 
     if (editingCustomer) {
-      updateCustomer(editingCustomer.id, customerData);
+      await updateCustomer(editingCustomer.id, customerData);
     } else {
       const newCust = await addCustomer(customerData);
       const initialBalanceStr = formData.get("initial_balance") as string;
@@ -468,19 +537,59 @@ export default function Customers() {
       {/* Add/Edit Customer Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 bg-slate-800/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl p-6 w-full max-w-md border border-slate-200 shadow-xl max-h-[90vh] overflow-y-auto">
+          <div className="bg-white rounded-xl p-6 w-full max-w-xl border border-slate-200 shadow-xl max-h-[90vh] overflow-y-auto">
             <h3 className="text-[17px] font-bold text-slate-800 mb-4">
               {editingCustomer
                 ? (language === "fr" ? "Modifier la fiche client" : t("edit_customer_title", language))
                 : (language === "fr" ? "Nouveau Client" : t("new_customer_title", language))}
             </h3>
+
+            {/* Smart Document Scanner Toggle */}
+            <div className="mb-4 space-y-2.5">
+              <div className="flex items-center justify-between bg-indigo-50/70 border border-indigo-100 px-3.5 py-2.5 rounded-xl">
+                <div className="flex items-center gap-2 text-xs font-bold text-indigo-900">
+                  <ScanLine className="w-4 h-4 text-indigo-600" />
+                  <span>
+                    {language === "fr"
+                      ? "Remplissage rapide par scanner (Passeport / ID)"
+                      : "تعبئة تلقائية عبر الماسح الذكي (جواز / هوية)"}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowCustomerScanner((prev) => !prev)}
+                  className="px-3 py-1 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white transition-colors"
+                >
+                  {showCustomerScanner || customerScanResult
+                    ? language === "fr"
+                      ? "Masquer"
+                      : "إخفاء"
+                    : language === "fr"
+                      ? "Scanner"
+                      : "فتح الماسح"}
+                </button>
+              </div>
+
+              {(showCustomerScanner || customerScanResult) && (
+                <SmartDocumentScanner
+                  language={language}
+                  customers={customers}
+                  scannedResult={customerScanResult}
+                  onResult={handleCustomerScanResult}
+                  onClear={() => setCustomerScanResult(null)}
+                  compact
+                />
+              )}
+            </div>
+
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
                 <label className="block text-[13px] font-semibold text-slate-600 mb-1">
                   {t("full_name", language)}
                 </label>
                 <input
-                  defaultValue={editingCustomer?.name}
+                  value={formName}
+                  onChange={(e) => setFormName(e.target.value)}
                   required
                   name="name"
                   type="text"
@@ -488,67 +597,126 @@ export default function Customers() {
                   className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none text-sm"
                 />
               </div>
-              <div>
-                <label className="block text-[13px] font-semibold text-slate-600 mb-1">
-                  {t("phone_number_col", language)}
-                </label>
-                <input
-                  defaultValue={editingCustomer?.phone}
-                  required
-                  name="phone"
-                  type="tel"
-                  dir="ltr"
-                  placeholder={language === "fr" ? "Ex: +222 46 00 00 00" : ""}
-                  className={`w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none ${language === "ar" ? "text-right" : "text-left"} text-sm`}
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[13px] font-semibold text-slate-600 mb-1">
+                    {t("phone_number_col", language)}
+                  </label>
+                  <input
+                    value={formPhone}
+                    onChange={(e) => setFormPhone(e.target.value)}
+                    required={!customerScanResult}
+                    name="phone"
+                    type="tel"
+                    dir="ltr"
+                    placeholder={language === "fr" ? "Ex: +222 46 00 00 00" : ""}
+                    className={`w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none ${language === "ar" ? "text-right" : "text-left"} text-sm`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[13px] font-semibold text-slate-600 mb-1">
+                    {t("email", language)}
+                  </label>
+                  <input
+                    value={formEmail}
+                    onChange={(e) => setFormEmail(e.target.value)}
+                    name="email"
+                    type="email"
+                    dir="ltr"
+                    placeholder={language === "fr" ? "exemple@email.com" : ""}
+                    className={`w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none ${language === "ar" ? "text-right" : "text-left"} text-sm`}
+                  />
+                </div>
               </div>
-              <div>
-                <label className="block text-[13px] font-semibold text-slate-600 mb-1">
-                  {t("national_id", language)}
-                </label>
-                <input
-                  defaultValue={editingCustomer?.national_id}
-                  name="national_id"
-                  type="text"
-                  dir="ltr"
-                  placeholder={language === "fr" ? "Numéro National d'Identification (NNI)..." : "يمكن مسحه بالباركود..."}
-                  className={`w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none ${language === "ar" ? "text-right" : "text-left"} text-sm`}
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[13px] font-semibold text-slate-600 mb-1">
+                    {t("national_id", language)}
+                  </label>
+                  <input
+                    value={formNationalId}
+                    onChange={(e) => setFormNationalId(e.target.value)}
+                    name="national_id"
+                    type="text"
+                    dir="ltr"
+                    placeholder={language === "fr" ? "Numéro National d'Identification (NNI)..." : "يمكن مسحه بالباركود..."}
+                    className={`w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none ${language === "ar" ? "text-right" : "text-left"} text-sm`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[13px] font-semibold text-slate-600 mb-1">
+                    {t("passport_number", language)}
+                  </label>
+                  <input
+                    value={formPassportNumber}
+                    onChange={(e) => setFormPassportNumber(e.target.value)}
+                    name="passport_number"
+                    type="text"
+                    dir="ltr"
+                    placeholder={language === "fr" ? "Numéro de passeport..." : "يمكن مسحه بالباركود..."}
+                    className={`w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none ${language === "ar" ? "text-right" : "text-left"} text-sm`}
+                  />
+                </div>
               </div>
-              <div>
-                <label className="block text-[13px] font-semibold text-slate-600 mb-1">
-                  {t("passport_number", language)}
-                </label>
-                <input
-                  defaultValue={editingCustomer?.passport_number}
-                  name="passport_number"
-                  type="text"
-                  dir="ltr"
-                  placeholder={language === "fr" ? "Numéro de passeport..." : "يمكن مسحه بالباركود..."}
-                  className={`w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none ${language === "ar" ? "text-right" : "text-left"} text-sm`}
-                />
-              </div>
-              <div>
-                <label className="block text-[13px] font-semibold text-slate-600 mb-1">
-                  {t("email", language)}
-                </label>
-                <input
-                  defaultValue={editingCustomer?.email}
-                  name="email"
-                  type="email"
-                  dir="ltr"
-                  placeholder={language === "fr" ? "exemple@email.com" : ""}
-                  className={`w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none ${language === "ar" ? "text-right" : "text-left"} text-sm`}
-                />
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-[12px] font-semibold text-slate-600 mb-1">
+                    {language === "fr" ? "Date de naissance" : "تاريخ الميلاد"}
+                  </label>
+                  <input
+                    value={formBirthDate}
+                    onChange={(e) => setFormBirthDate(e.target.value)}
+                    type="date"
+                    className="w-full px-2.5 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[12px] font-semibold text-slate-600 mb-1">
+                    {language === "fr" ? "Expiration" : "انتهاء الجواز"}
+                  </label>
+                  <input
+                    value={formPassportExpiry}
+                    onChange={(e) => setFormPassportExpiry(e.target.value)}
+                    type="date"
+                    className="w-full px-2.5 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[12px] font-semibold text-slate-600 mb-1">
+                    {language === "fr" ? "Nationalité" : "الجنسية"}
+                  </label>
+                  <input
+                    value={formNationality}
+                    onChange={(e) => setFormNationality(e.target.value)}
+                    type="text"
+                    placeholder={language === "fr" ? "Mauritanienne" : "موريتاني..."}
+                    className="w-full px-2.5 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[12px] font-semibold text-slate-600 mb-1">
+                    {language === "fr" ? "Sexe" : "الجنس"}
+                  </label>
+                  <select
+                    value={formGender}
+                    onChange={(e) => setFormGender(e.target.value)}
+                    className="w-full px-2.5 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none text-xs bg-white"
+                  >
+                    <option value="">-</option>
+                    <option value="M">{language === "fr" ? "Homme (M)" : "ذكر (M)"}</option>
+                    <option value="F">{language === "fr" ? "Femme (F)" : "أنثى (F)"}</option>
+                  </select>
+                </div>
               </div>
               <div>
                 <label className="block text-[13px] font-semibold text-slate-600 mb-1">
                   {t("notes", language)}
                 </label>
                 <textarea
-                  defaultValue={editingCustomer?.notes}
+                  value={formNotes}
+                  onChange={(e) => setFormNotes(e.target.value)}
                   name="notes"
-                  rows={3}
+                  rows={2}
                   placeholder={language === "fr" ? "Remarques ou détails supplémentaires..." : ""}
                   className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none text-sm"
                 ></textarea>
